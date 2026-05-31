@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Check-In</title>
+    <!-- Tailwind CSS für ein sauberes, klares Layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Verhindert Textauswahl auf Buttons für besseres iPad-Gefühl */
+        button {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* Neue, elegante Lücken-Stile (Unterstreichungs-Optik statt wuchtiger Boxen) */
+        .luecke {
+            border-top: none !important;
+            border-left: none !important;
+            border-right: none !important;
+            border-bottom: 2px solid #cbd5e1 !important; /* Dünne Linie unten (slate-300) */
+            border-radius: 0 !important;
+            background-color: transparent !important;
+            outline: none !important;
+            transition: all 0.2s ease-in-out;
+        }
+        
+        /* Aktive / Fokussierte Lücke */
+        .luecke:focus, .luecke-active {
+            border-bottom-color: #6366f1 !important; /* Indigo-500 */
+            background-color: #f1f5f9 !important; /* Sehr zartes Grau-Blau */
+        }
+
+        /* Korrekte Antwort */
+        .luecke-correct {
+            border-bottom-color: #22c55e !important; /* Grün-500 */
+            color: #15803d !important; /* Dunkelgrüner Text */
+            background-color: #f0fdf4 !important; /* Hauch von Grün im Hintergrund */
+        }
+
+        /* Falsche Antwort */
+        .luecke-incorrect {
+            border-bottom-color: #ef4444 !important; /* Rot-500 */
+            color: #b91c1c !important; /* Dunkelroter Text */
+            background-color: #fef2f2 !important; /* Hauch von Rot im Hintergrund */
+        }
+        
+        /* Druckoptimierung für A4 */
+        @media print {
+            body {
+                background: white;
+                color: black;
+                font-size: 12pt;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .luecke {
+                border-bottom: 1px solid #000 !important;
+                background: transparent !important;
+                color: black !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col justify-between font-sans antialiased">
+
+    <!-- Schlichter, iPad-optimierter Header -->
+    <header class="border-b border-slate-200 bg-white py-5 no-print">
+        <div class="max-w-3xl mx-auto px-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-800">Check-In</h1>
+                <p class="text-slate-500 text-xs mt-0.5">Trage die richtigen Begriffe in die Lücken ein.</p>
+            </div>
+            
+            <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
+                <!-- Automatische, anonyme Geräte-ID -->
+                <div class="bg-slate-100 border border-slate-200 px-3 py-1.5 rounded text-xs font-semibold text-slate-600">
+                    Geräte-ID: <span id="device-id-display">Laden...</span>
+                </div>
+                <!-- Lehrer Dashboard Button -->
+                <button onclick="toggleTeacherDashboard()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs font-semibold border border-slate-200 transition-colors">
+                    Lehrer-Dashboard
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow max-w-3xl w-full mx-auto px-4 py-6 sm:px-6">
+        
+        <!-- Header für den Ausdruck -->
+        <div class="hidden print:block border-b-2 border-slate-300 pb-4 mb-8">
+            <h1 class="text-2xl font-bold text-slate-900">Check-In: Volumeneinheiten</h1>
+            <div class="flex justify-between text-sm text-slate-600 mt-4">
+                <span id="print-device-id">Geräte-ID: _______________</span>
+                <span>Datum: ________________________</span>
+            </div>
+        </div>
+
+        <!-- Lehrer Dashboard Ansicht (Standardmäßig versteckt) -->
+        <section id="teacher-dashboard" class="mb-8 p-6 bg-slate-900 text-white rounded-xl border border-slate-800 no-print hidden">
+            <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-800">
+                <div>
+                    <h2 class="text-lg font-bold">Lehrer-Live-Monitor</h2>
+                    <p class="text-slate-400 text-xs">Ergebnisse kommen hier in Echtzeit an</p>
+                </div>
+                <button onclick="closeTeacherDashboard()" class="text-slate-400 hover:text-white text-xs">Schließen ×</button>
+            </div>
+
+            <!-- Passwortschutz Formular -->
+            <div id="teacher-auth-form" class="space-y-3">
+                <p class="text-sm text-slate-300">Gib den Zugangscode ein, um die Live-Ergebnisse zu sehen:</p>
+                <div class="flex gap-2">
+                    <input type="password" id="teacher-code" class="px-3 py-2 bg-slate-800 border border-slate-700 rounded text-sm w-48 text-white focus:outline-none focus:border-slate-500" placeholder="Code eingeben...">
+                    <button onclick="authenticateTeacher()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded text-sm font-semibold transition-colors">Freischalten</button>
+                </div>
+            </div>
+
+            <!-- Dashboard Inhalt (Wird nach Passwort-Eingabe sichtbar) -->
+            <div id="teacher-dashboard-content" class="hidden space-y-4">
+                <div class="flex justify-between items-center">
+                    <span id="live-connection-status" class="inline-flex items-center gap-1.5 text-xs text-green-400 font-medium">
+                        <span class="w-2.5 h-2.5 bg-green-500 rounded-full animate-ping"></span>
+                        Verbunden (Live-Updates aktiv)
+                    </span>
+                    <button onclick="clearCloudResults()" class="text-xs text-red-400 hover:text-red-300 transition-colors">Datenbank leeren</button>
+                </div>
+
+                <div class="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-800 bg-slate-900/50 text-slate-400 uppercase tracking-wider">
+                                <th class="p-3 font-semibold">Geräte-ID</th>
+                                <th class="p-3 font-semibold">Uhrzeit</th>
+                                <th class="p-3 font-semibold text-center">Ergebnis</th>
+                                <th class="p-3 font-semibold">Fehler in Lücke</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cloud-results-rows">
+                            <tr>
+                                <td colspan="4" class="p-4 text-center text-slate-500">Noch keine Abgaben vorhanden.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Durchmischter & interaktiver Wortspeicher -->
+        <section id="wortspeicher-section" class="mb-6 p-4 sm:p-5 bg-white rounded-xl border border-slate-200 no-print shadow-sm">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Wortspeicher (Tippen zum Einfügen)</h2>
+            <div id="wortspeicher" class="flex flex-wrap gap-2">
+                <button onclick="insertWord('durch 1000')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="durch 1000">durch 1000</button>
+                <button onclick="insertWord('dm³')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="dm³">dm³</button>
+                <button onclick="insertWord('1 Milliliter (ml)')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="1 Milliliter (ml)">1 Milliliter (ml)</button>
+                <button onclick="insertWord('Volumen')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="Volumen">Volumen</button>
+                <button onclick="insertWord('mm³')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="mm³">mm³</button>
+                <button onclick="insertWord('1 Kubikzentimeter (cm³)')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="1 Kubikzentimeter (cm³)">1 Kubikzentimeter (cm³)</button>
+                <button onclick="insertWord('Flüssigkeiten')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="Flüssigkeiten">Flüssigkeiten</button>
+                <button onclick="insertWord('m³')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="m³">m³</button>
+                <button onclick="insertWord('mal 1000')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="mal 1000">mal 1000</button>
+                <button onclick="insertWord('Rauminhalt')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="Rauminhalt">Rauminhalt</button>
+                <button onclick="insertWord('1 Liter')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="1 Liter">1 Liter</button>
+                <button onclick="insertWord('Volumeneinheiten')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="Volumeneinheiten">Volumeneinheiten</button>
+                <button onclick="insertWord('Liter')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="Liter">Liter</button>
+                <button onclick="insertWord('cm³')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="cm³">cm³</button>
+                <button onclick="insertWord('1 Kubikdezimeter (dm³)')" class="word-btn px-4 py-2.5 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-300 text-slate-700 text-[15px] sm:text-sm rounded transition-all font-medium" data-word="1 Kubikdezimeter (dm³)">1 Kubikdezimeter (dm³)</button>
+            </div>
+            <p class="text-xs text-slate-400 mt-3 italic">Tipp: Tippe erst eine Lücke an und wähle dann ein Wort aus dem Speicher.</p>
+        </section>
+
+        <!-- Lückentext -->
+        <section class="border border-slate-200 rounded-xl p-5 sm:p-6 bg-white shadow-sm">
+            <div class="leading-loose text-slate-800 text-[16px] sm:text-base space-y-6">
+                <p>
+                    Das 
+                    <input type="text" id="luecke1" data-answer="Volumen" class="luecke mx-1 px-1 py-0.5 w-28 text-center font-semibold text-[16px]">
+                    - also den 
+                    <input type="text" id="luecke2" data-answer="Rauminhalt" class="luecke mx-1 px-1 py-0.5 w-32 text-center font-semibold text-[16px]">
+                    - gibt man in den 
+                    <input type="text" id="luecke3" data-answer="Volumeneinheiten" class="luecke mx-1 px-1 py-0.5 w-44 text-center font-semibold text-[16px]">
+                    Kubikmeter (
+                    <input type="text" id="luecke4" data-answer="m³" class="luecke mx-1 px-1 py-0.5 w-16 text-center font-semibold text-[16px]">
+                    ), Kubikdezimeter (
+                    <input type="text" id="luecke5" data-answer="dm³" class="luecke mx-1 px-1 py-0.5 w-16 text-center font-semibold text-[16px]">
+                    ), Kubikzentimeter (
+                    <input type="text" id="luecke6" data-answer="cm³" class="luecke mx-1 px-1 py-0.5 w-16 text-center font-semibold text-[16px]">
+                    ) oder Kubikmillimeter (
+                    <input type="text" id="luecke7" data-answer="mm³" class="luecke mx-1 px-1 py-0.5 w-16 text-center font-semibold text-[16px]">
+                    ) an.
+                </p>
+
+                <p>
+                    Zum Umrechnen in die nächstgrößere Einheit (z.B. cm³ in dm³) muss man 
+                    <input type="text" id="luecke8" data-answer="durch 1000" class="luecke mx-1 px-1 py-0.5 w-36 text-center font-semibold text-[16px]">
+                    rechnen.
+                </p>
+
+                <p>
+                    Zum Umrechnen in die nächstkleinere Einheit (z.B. cm³ in mm³) muss man 
+                    <input type="text" id="luecke9" data-answer="mal 1000" class="luecke mx-1 px-1 py-0.5 w-32 text-center font-semibold text-[16px]">
+                    rechnen.
+                </p>
+
+                <p>
+                    <input type="text" id="luecke10" data-answer="Liter" class="luecke mx-1 px-1 py-0.5 w-24 text-center font-semibold text-[16px]">
+                    ist der Rauminhalt von 
+                    <input type="text" id="luecke11" data-answer="Flüssigkeiten" class="luecke mx-1 px-1 py-0.5 w-36 text-center font-semibold text-[16px]">
+                    . Damit sind auch Angaben in Liter Volumeneinheiten.
+                </p>
+
+                <p>
+                    <input type="text" id="luecke12" data-answer="1 Liter" class="luecke mx-1 px-1 py-0.5 w-24 text-center font-semibold text-[16px]">
+                    (l) entspricht dabei der Volumeneinheit 
+                    <input type="text" id="luecke13" data-answer="1 Kubikdezimeter (dm³)" class="luecke mx-1 px-1 py-0.5 w-56 text-center font-semibold text-[16px]">
+                    und 
+                    <input type="text" id="luecke14" data-answer="1 Milliliter (ml)" class="luecke mx-1 px-1 py-0.5 w-44 text-center font-semibold text-[16px]">
+                    entspricht 
+                    <input type="text" id="luecke15" data-answer="1 Kubikzentimeter (cm³)" class="luecke mx-1 px-1 py-0.5 w-56 text-center font-semibold text-[16px]">
+                    .
+                </p>
+            </div>
+
+            <!-- Steuerungs-Buttons für den Lückentext -->
+            <div class="mt-8 flex flex-wrap gap-3 justify-end no-print">
+                <button onclick="checkAnswers()" class="px-6 py-3 bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-white font-semibold rounded text-[15px] transition-colors">
+                    Prüfen
+                </button>
+                <button onclick="showSolutions()" id="btn-solutions" class="px-6 py-3 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 font-semibold rounded text-[15px] transition-colors hidden">
+                    Lösungen zeigen
+                </button>
+            </div>
+
+            <!-- Feedback-Banner mit Auto-Status -->
+            <div id="feedback-banner" class="mt-6 p-4 rounded text-center font-medium hidden no-print flex flex-col sm:flex-row items-center justify-between gap-3">
+                <span id="feedback-text"></span>
+                <div class="flex gap-2 w-full sm:w-auto justify-end">
+                    <span id="auto-sent-badge" class="px-3 py-1.5 bg-green-100 text-green-800 rounded text-xs font-semibold flex items-center gap-1.5 hidden">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                        Ergebnis übertragen!
+                    </span>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Firebase SDK & Web App Logik -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, getDocs, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const STORAGE_KEY_PREFIX = "volumen_arbeitsblatt_v5_";
+        const totalLuecken = 15;
+        
+        let activeInputId = null;
+        let showSolutionsActive = false;
+        let currentReportText = "";
+        let currentScore = 0;
+        let wrongLueckenGlobal = [];
+        let hasAutoSubmitted = false;
+
+        // Firebase Initialisierung
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let appId = "volumen-checkin";
+        let isConnected = false;
+
+        try {
+            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                appId = typeof __app_id !== 'undefined' ? __app_id : 'volumen-checkin';
+                
+                const initAuth = async () => {
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                };
+                
+                initAuth();
+                
+                onAuthStateChanged(auth, (user) => {
+                    currentUser = user;
+                    if (user) {
+                        isConnected = true;
+                    }
+                });
+            }
+        } catch (e) {
+            console.warn("Echtzeit-Datenbank nicht aktiv (läuft im Offline-Modus):", e);
+        }
+
+        // Definition aller erwarteten Antworten
+        const expectedAnswers = {
+            luecke1: ["volumen", "das volumen"],
+            luecke2: ["rauminhalt", "den rauminhalt"],
+            luecke3: ["volumeneinheiten", "den volumeneinheiten"],
+            luecke4: ["m³", "m3"],
+            luecke5: ["dm³", "dm3"],
+            luecke6: ["cm³", "cm3"],
+            luecke7: ["mm³", "mm3"],
+            luecke8: ["durch 1000", "durch tausend", "/ 1000", "/1000"],
+            luecke9: ["mal 1000", "mal tausend", "* 1000", "*1000", "x 1000", "x1000"],
+            luecke10: ["liter"],
+            luecke11: ["flüssigkeiten", "fluessigkeiten"],
+            luecke12: ["1 liter", "1l", "ein liter"],
+            luecke13: ["1 kubikdezimeter (dm³)", "1 kubikdezimeter", "1 dm³", "1dm3", "1 dm3", "1dm³"],
+            luecke14: ["1 milliliter (ml)", "1 milliliter", "1 ml", "1ml"],
+            luecke15: ["1 kubikzentimeter (cm³)", "1 kubikzentimeter", "1 cm³", "1cm3", "1 cm3", "1cm³"]
+        };
+
+        // Liefert eine anonyme, persistente Geräte-ID
+        function getDeviceId() {
+            let deviceId = localStorage.getItem(STORAGE_KEY_PREFIX + 'device_id');
+            if (!deviceId) {
+                const randomId = Math.floor(1000 + Math.random() * 9000);
+                deviceId = `iPad-${randomId}`;
+                localStorage.setItem(STORAGE_KEY_PREFIX + 'device_id', deviceId);
+            }
+            return deviceId;
+        }
+
+        window.addEventListener('load', () => {
+            const devId = getDeviceId();
+            document.getElementById('device-id-display').textContent = devId;
+            document.getElementById('print-device-id').textContent = `Geräte-ID: ${devId}`;
+            
+            loadAllData();
+            setupAutoSaveAndClick();
+            updateUsedWords();
+        });
+
+        // Alle Nutzereingaben tracken und automatisch im localStorage sichern
+        function setupAutoSaveAndClick() {
+            for (let i = 1; i <= totalLuecken; i++) {
+                const el = document.getElementById(`luecke${i}`);
+                if (el) {
+                    el.addEventListener('focus', () => {
+                        activeInputId = `luecke${i}`;
+                        highlightActiveInput();
+                    });
+                    el.addEventListener('input', () => {
+                        saveValue(`luecke${i}`, el.value);
+                        updateUsedWords();
+                        
+                        // Bei manueller Eingabe das visuelle Richtig/Falsch-Feedback zurücksetzen
+                        el.classList.remove('luecke-correct', 'luecke-incorrect');
+                        
+                        checkAndAutoSubmit();
+                    });
+                }
+            }
+        }
+
+        // Überprüft, ob alles ausgefüllt ist und sendet es automatisch ab
+        function checkAndAutoSubmit() {
+            if (hasAutoSubmitted) return;
+
+            // Überprüfe, ob alle 15 Lücken ausgefüllt sind
+            let allFilled = true;
+            for (let i = 1; i <= totalLuecken; i++) {
+                const el = document.getElementById(`luecke${i}`);
+                if (!el || el.value.trim() === "") {
+                    allFilled = false;
+                    break;
+                }
+            }
+
+            if (allFilled) {
+                hasAutoSubmitted = true;
+                window.checkAnswers();
+                sendResultToCloud();
+            }
+        }
+
+        function highlightActiveInput() {
+            for (let i = 1; i <= totalLuecken; i++) {
+                const el = document.getElementById(`luecke${i}`);
+                if (el) {
+                    if (`luecke${i}` === activeInputId) {
+                        el.classList.add('luecke-active');
+                    } else {
+                        el.classList.remove('luecke-active');
+                    }
+                }
+            }
+        }
+
+        // Globale Funktionen für window-Klicks verfügbar machen
+        window.insertWord = function(word) {
+            let targetEl = null;
+            if (activeInputId) {
+                targetEl = document.getElementById(activeInputId);
+            }
+            if (!targetEl || targetEl.value.trim() !== "") {
+                for (let i = 1; i <= totalLuecken; i++) {
+                    const el = document.getElementById(`luecke${i}`);
+                    if (el && el.value.trim() === "") {
+                        targetEl = el;
+                        activeInputId = `luecke${i}`;
+                        break;
+                    }
+                }
+            }
+            if (!targetEl && activeInputId) {
+                targetEl = document.getElementById(activeInputId);
+            }
+            if (targetEl) {
+                targetEl.value = word;
+                saveValue(activeInputId, word);
+                highlightActiveInput();
+                updateUsedWords();
+                
+                // Feedback zurücksetzen bei neuem Wort
+                targetEl.classList.remove('luecke-correct', 'luecke-incorrect');
+
+                // Nach dem Einfügen prüfen, ob wir automatisch senden können
+                checkAndAutoSubmit();
+            }
+        };
+
+        function updateUsedWords() {
+            const currentInputs = [];
+            for (let i = 1; i <= totalLuecken; i++) {
+                const el = document.getElementById(`luecke${i}`);
+                if (el && el.value) {
+                    currentInputs.push(el.value.trim().toLowerCase());
+                }
+            }
+            const buttons = document.querySelectorAll('.word-btn');
+            buttons.forEach(btn => {
+                const word = btn.getAttribute('data-word').toLowerCase();
+                if (currentInputs.includes(word)) {
+                    btn.classList.add('opacity-40', 'line-through');
+                } else {
+                    btn.classList.remove('opacity-40', 'line-through');
+                }
+            });
+        }
+
+        function saveValue(key, value) {
+            localStorage.setItem(STORAGE_KEY_PREFIX + key, value);
+        }
+
+        function loadAllData() {
+            for (let i = 1; i <= totalLuecken; i++) {
+                const val = localStorage.getItem(STORAGE_KEY_PREFIX + `luecke${i}`);
+                if (val !== null) {
+                    document.getElementById(`luecke${i}`).value = val;
+                }
+            }
+        }
+
+        // Prüfung
+        window.checkAnswers = function() {
+            let correctCount = 0;
+            const wrongLuecken = [];
+
+            for (let i = 1; i <= totalLuecken; i++) {
+                const inputEl = document.getElementById(`luecke${i}`);
+                if (!inputEl) continue;
+
+                const userVal = inputEl.value.trim().toLowerCase();
+                const validAnswers = expectedAnswers[`luecke${i}`];
+
+                if (validAnswers.includes(userVal)) {
+                    inputEl.classList.remove('luecke-incorrect', 'luecke-active');
+                    inputEl.classList.add('luecke-correct');
+                    correctCount++;
+                } else {
+                    inputEl.classList.remove('luecke-correct', 'luecke-active');
+                    inputEl.classList.add('luecke-incorrect');
+                    wrongLuecken.push(i);
+                }
+            }
+
+            currentScore = correctCount;
+            wrongLueckenGlobal = wrongLuecken;
+
+            // Lösungen-Knopf einblenden nach dem Prüfen
+            const btnSolutions = document.getElementById('btn-solutions');
+            if (btnSolutions) {
+                btnSolutions.classList.remove('hidden');
+            }
+
+            // Bericht generieren
+            const devId = getDeviceId();
+            currentReportText = `Check-In: Volumeneinheiten\nGerät: ${devId}\nErgebnis: ${correctCount} von ${totalLuecken} richtig.\n` +
+                                (wrongLuecken.length > 0 ? `Lücken mit Fehlern: ${wrongLuecken.join(', ')}` : `Keine Fehler! Perfekt gelöst!`);
+
+            // Banner anzeigen
+            const banner = document.getElementById('feedback-banner');
+            const textSpan = document.getElementById('feedback-text');
+            banner.classList.remove('hidden', 'bg-green-50', 'text-green-800', 'bg-yellow-50', 'text-yellow-800', 'bg-red-50', 'text-red-800', 'border-green-200', 'border-yellow-200', 'border-red-200');
+            
+            if (correctCount === totalLuecken) {
+                banner.classList.add('bg-green-50', 'text-green-800', 'border', 'border-green-200');
+                textSpan.innerHTML = `✓ <strong>Hervorragend!</strong> Alles richtig ausgefüllt.`;
+            } else if (correctCount > 0) {
+                banner.classList.add('bg-yellow-50', 'text-yellow-800', 'border', 'border-yellow-200');
+                textSpan.innerHTML = `👍 <strong>Gut gemacht!</strong> ${correctCount} von ${totalLuecken} richtig gelöst.`;
+            } else {
+                banner.classList.add('bg-red-50', 'text-red-800', 'border', 'border-red-200');
+                textSpan.innerHTML = `⚠️ Schau noch einmal im Wortspeicher nach und korrigiere die roten Felder.`;
+            }
+        };
+
+        // Absenden in die Echtzeit-Cloud (Regel 1 & 3)
+        async function sendResultToCloud() {
+            const devId = getDeviceId();
+            const badge = document.getElementById('auto-sent-badge');
+            
+            if (badge) {
+                badge.classList.remove('hidden');
+                badge.innerHTML = `Übertrage...`;
+            }
+
+            if (!db || !currentUser) {
+                // Offline Demo-Modus
+                setTimeout(() => {
+                    if (badge) {
+                        badge.innerHTML = `✓ Lokal gesichert`;
+                        badge.classList.remove('bg-green-100', 'text-green-800');
+                        badge.classList.add('bg-blue-100', 'text-blue-800');
+                    }
+                }, 800);
+                return;
+            }
+
+            try {
+                // Regel 1 & 3
+                const resultsCol = collection(db, 'artifacts', appId, 'public', 'data', 'results');
+                await addDoc(resultsCol, {
+                    name: devId,
+                    score: `${currentScore}/${totalLuecken}`,
+                    wrong: wrongLueckenGlobal.length > 0 ? wrongLueckenGlobal.join(', ') : 'Keine',
+                    timestamp: Date.now()
+                });
+
+                if (badge) {
+                    badge.innerHTML = `✓ Automatisch abgegeben!`;
+                    badge.classList.remove('bg-blue-100', 'text-blue-800');
+                    badge.classList.add('bg-green-100', 'text-green-800');
+                }
+            } catch (err) {
+                console.error("Fehler beim Cloud-Senden:", err);
+                if (badge) {
+                    badge.innerHTML = `Fehler beim Übertragen`;
+                }
+            }
+        }
+
+        // Lehrer Dashboard öffnen/schließen
+        window.toggleTeacherDashboard = function() {
+            const el = document.getElementById('teacher-dashboard');
+            el.classList.toggle('hidden');
+        };
+
+        window.closeTeacherDashboard = function() {
+            document.getElementById('teacher-dashboard').classList.add('hidden');
+        };
+
+        // Freischaltung des Lehrerbereichs
+        window.authenticateTeacher = function() {
+            const codeInput = document.getElementById('teacher-code').value;
+            if (codeInput === 'lehrer') {
+                document.getElementById('teacher-auth-form').classList.add('hidden');
+                document.getElementById('teacher-dashboard-content').classList.remove('hidden');
+                startLiveUpdates();
+            } else {
+                alert("Falscher Zugangscode!");
+            }
+        };
+
+        // Live-Updates empfangen (Regel 2)
+        let unsubscribeLive = null;
+        function startLiveUpdates() {
+            if (!db || !currentUser) {
+                renderCloudResults([
+                    { name: "iPad-1042", score: "14/15", wrong: "8", timestamp: Date.now() - 60000 },
+                    { name: "iPad-7892", score: "15/15", wrong: "Keine", timestamp: Date.now() - 120000 }
+                ]);
+                return;
+            }
+
+            const resultsCol = collection(db, 'artifacts', appId, 'public', 'data', 'results');
+            
+            unsubscribeLive = onSnapshot(resultsCol, (snapshot) => {
+                const list = [];
+                snapshot.forEach(doc => {
+                    list.push({ id: doc.id, ...doc.data() });
+                });
+                
+                list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                renderCloudResults(list);
+            }, (error) => {
+                console.error("Fehler beim Laden der Live-Daten:", error);
+            });
+        }
+
+        function renderCloudResults(list) {
+            const tbody = document.getElementById('cloud-results-rows');
+            if (list.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="p-4 text-center text-slate-500">Noch keine Abgaben vorhanden.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = "";
+            list.forEach(item => {
+                const dateStr = item.timestamp ? new Date(item.timestamp).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'Gerade eben';
+                const isPerfect = item.score.startsWith("15/");
+                
+                const tr = document.createElement('tr');
+                tr.className = "border-b border-slate-800 hover:bg-slate-900/30";
+                tr.innerHTML = `
+                    <td class="p-3 font-semibold text-slate-200">${escapeHTML(item.name)}</td>
+                    <td class="p-3 text-slate-400">${dateStr}</td>
+                    <td class="p-3 text-center font-bold ${isPerfect ? 'text-green-400' : 'text-yellow-400'}">${item.score}</td>
+                    <td class="p-3 text-slate-400">${item.wrong}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // Datenbank löschen
+        window.clearCloudResults = async function() {
+            if (!confirm("Möchtest du wirklich alle abgegebenen Schülerergebnisse aus der Cloud löschen?")) {
+                return;
+            }
+
+            if (!db || !currentUser) {
+                renderCloudResults([]);
+                return;
+            }
+
+            try {
+                const resultsCol = collection(db, 'artifacts', appId, 'public', 'data', 'results');
+                const snapshot = await getDocs(resultsCol);
+                const deletePromises = [];
+                snapshot.forEach(document => {
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'results', document.id);
+                    deletePromises.push(deleteDoc(docRef));
+                });
+                await Promise.all(deletePromises);
+            } catch (err) {
+                console.error("Fehler beim Löschen der Ergebnisse:", err);
+            }
+        };
+
+        function escapeHTML(str) {
+            return str.replace(/[&<>'"]/g, 
+                tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)
+            );
+        }
+
+        // Zurücksetzen
+        window.resetAnswers = function() {
+            if (confirm("Möchtest du deine Eingaben wirklich zurücksetzen?")) {
+                hasAutoSubmitted = false;
+                for (let i = 1; i <= totalLuecken; i++) {
+                    const inputEl = document.getElementById(`luecke${i}`);
+                    if (inputEl) {
+                        inputEl.value = "";
+                        inputEl.className = "luecke mx-1 px-1 py-0.5 text-center font-semibold text-[16px]";
+                        localStorage.removeItem(STORAGE_KEY_PREFIX + `luecke${i}`);
+                    }
+                }
+                activeInputId = null;
+                
+                const banner = document.getElementById('feedback-banner');
+                banner.classList.add('hidden');
+
+                const badge = document.getElementById('auto-sent-badge');
+                if (badge) badge.classList.add('hidden');
+                
+                if (showSolutionsActive) {
+                    toggleSolutionsUI(false);
+                }
+                updateUsedWords();
+            }
+        };
+
+        // Lösungen zeigen
+        window.showSolutions = function() {
+            showSolutionsActive = !showSolutionsActive;
+            toggleSolutionsUI(showSolutionsActive);
+        };
+
+        function toggleSolutionsUI(show) {
+            const btn = document.getElementById('btn-solutions');
+            for (let i = 1; i <= totalLuecken; i++) {
+                const inputEl = document.getElementById(`luecke${i}`);
+                if (!inputEl) continue;
+
+                if (show) {
+                    inputEl.value = inputEl.getAttribute('data-answer');
+                    inputEl.className = "luecke mx-1 px-1 py-0.5 text-center font-semibold text-[16px] luecke-correct";
+                    btn.textContent = "Eigene Eingaben zeigen";
+                } else {
+                    const val = localStorage.getItem(STORAGE_KEY_PREFIX + `luecke${i}`) || "";
+                    inputEl.value = val;
+                    inputEl.className = "luecke mx-1 px-1 py-0.5 text-center font-semibold text-[16px]";
+                    btn.textContent = "Lösungen zeigen";
+                }
+            }
+            updateUsedWords();
+        }
+    </script>
+</body>
+</html>
